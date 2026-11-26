@@ -12,6 +12,14 @@ final class TimerManager {
     var remainingSeconds: TimeInterval = 25 * 60
     var totalSeconds: TimeInterval = 25 * 60
     var completedWorkSessions: Int = 0
+    /// True while a one-time duration override is pending for the next start.
+    private(set) var hasCustomDuration = false
+
+    /// Text typed into the time field but not yet confirmed with Enter.
+    /// Applied automatically if the user starts the timer first.
+    var draftDuration: String?
+
+    var canEditDuration: Bool { phase == .idle || phase == .finished }
 
     // MARK: - Computed
 
@@ -58,7 +66,7 @@ final class TimerManager {
             .receive(on: RunLoop.main)
             .sink { [weak self] _ in
                 guard let self else { return }
-                if self.phase == .idle || self.phase == .finished {
+                if (self.phase == .idle || self.phase == .finished) && !self.hasCustomDuration {
                     let newDuration = self.settings.duration(for: self.sessionType)
                     self.totalSeconds = newDuration
                     self.remainingSeconds = newDuration
@@ -69,11 +77,17 @@ final class TimerManager {
     // MARK: - Controls
 
     func start() {
+        if let draft = draftDuration {
+            setCustomDuration(from: draft)
+            draftDuration = nil
+        }
         guard phase == .idle || phase == .paused || phase == .finished else { return }
 
-        if phase == .idle || phase == .finished {
+        if (phase == .idle || phase == .finished) && !hasCustomDuration {
             resetToSession(sessionType)
         }
+        // The override applies to this run only; later sessions use settings.
+        hasCustomDuration = false
 
         phase = .running
         startTicking()
@@ -109,6 +123,34 @@ final class TimerManager {
         phase = .idle
         completedWorkSessions = 0
         resetToSession(.work)
+    }
+
+    /// One-time override of the current session length, before it starts.
+    /// Accepts "mm" or "mm:ss". Returns false if the input is invalid.
+    @discardableResult
+    func setCustomDuration(from text: String) -> Bool {
+        guard canEditDuration, let seconds = Self.parseDuration(text) else { return false }
+        totalSeconds = seconds
+        remainingSeconds = seconds
+        hasCustomDuration = true
+        return true
+    }
+
+    static func parseDuration(_ text: String) -> TimeInterval? {
+        let parts = text.trimmingCharacters(in: .whitespaces).split(separator: ":", omittingEmptySubsequences: false)
+        var seconds: Int
+        switch parts.count {
+        case 1:
+            guard let m = Int(parts[0]) else { return nil }
+            seconds = m * 60
+        case 2:
+            guard let m = Int(parts[0]), let s = Int(parts[1]), s >= 0, s < 60 else { return nil }
+            seconds = m * 60 + s
+        default:
+            return nil
+        }
+        guard seconds >= 1, seconds <= 180 * 60 else { return nil }
+        return TimeInterval(seconds)
     }
 
     // MARK: - Timer Engine
@@ -182,6 +224,8 @@ final class TimerManager {
 
     private func resetToSession(_ session: TimerSessionType) {
         sessionType = session
+        hasCustomDuration = false
+        draftDuration = nil
         let duration = settings.duration(for: session)
         totalSeconds = duration
         remainingSeconds = duration

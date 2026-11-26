@@ -35,7 +35,10 @@ struct TimerView: View {
                     progress: timer.progress,
                     accentColor: accent,
                     formattedTime: timer.formattedTime,
-                    sessionLabel: timer.sessionType.shortLabel
+                    sessionLabel: timer.sessionType.shortLabel,
+                    isEditable: timer.canEditDuration,
+                    onCommitTime: { timer.setCustomDuration(from: $0) },
+                    onDraftChange: { timer.draftDuration = $0 }
                 )
                 .padding(.top, PomidorTheme.spacing32)
 
